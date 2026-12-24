@@ -1,13 +1,13 @@
 #pragma once
-// Conversion d'un AssetBundle PC en bundle Android (C++ pur, testable sur PC).
+// Converts a PC AssetBundle into an Android bundle (plain C++, testable on PC).
 #include <string>
 
 namespace ca {
 
 enum class BundleResult { AlreadyAndroid, Converted };
 
-// Lit `input`. S'il n'est pas déjà pour Android, écrit la version convertie dans `output`.
-// Lève std::runtime_error si le fichier n'est pas lisible.
+// Reads `input`. If it is not built for Android, writes the converted copy to `output`.
+// Throws std::runtime_error if the file cannot be read.
 BundleResult convertBundle(std::string const& input, std::string const& output);
 
 }  // namespace ca

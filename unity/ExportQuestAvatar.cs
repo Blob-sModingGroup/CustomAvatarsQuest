@@ -1,22 +1,22 @@
-// À placer dans Assets/Editor du projet Unity (2022.3.33f1 + module Android) qui contient l'avatar.
-// Sélectionner la racine de l'avatar dans la scène, puis : Custom Avatars > Exporter pour Quest.
+// Put this in Assets/Editor of the Unity project (2022.3.33f1 + Android module) containing the avatar.
+// Select the avatar root in the scene, then: Custom Avatars > Export for Quest.
 using System.IO;
 using UnityEditor;
 using UnityEngine;
 
 public static class ExportQuestAvatar
 {
-    [MenuItem("Custom Avatars/Exporter pour Quest")]
+    [MenuItem("Custom Avatars/Export for Quest")]
     private static void Export()
     {
         GameObject root = Selection.activeGameObject;
         if (!root || !root.transform.Find("Head") || !root.transform.Find("LeftHand") || !root.transform.Find("RightHand"))
         {
-            EditorUtility.DisplayDialog("Export", "Sélectionne la racine de l'avatar (avec Head, LeftHand, RightHand).", "OK");
+            EditorUtility.DisplayDialog("Export", "Select the avatar root (with Head, LeftHand, RightHand).", "OK");
             return;
         }
 
-        string output = EditorUtility.SaveFilePanel("Exporter", "", root.name, "avatar");
+        string output = EditorUtility.SaveFilePanel("Export", "", root.name, "avatar");
         if (string.IsNullOrEmpty(output)) return;
 
         const string prefabPath = "Assets/_CustomAvatar.prefab";
@@ -31,10 +31,10 @@ public static class ExportQuestAvatar
 
         if (!manifest)
         {
-            EditorUtility.DisplayDialog("Export", "Échec : regarde la console Unity.", "OK");
+            EditorUtility.DisplayDialog("Export", "Failed: check the Unity console.", "OK");
             return;
         }
         File.Copy(Path.Combine(folder, "avatar"), output, true);
-        EditorUtility.DisplayDialog("Export", "Avatar exporté.", "OK");
+        EditorUtility.DisplayDialog("Export", "Avatar exported.", "OK");
     }
 }

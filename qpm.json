@@ -5,7 +5,7 @@
   "info": {
     "name": "CustomAvatars",
     "id": "CustomAvatars",
-    "version": "0.2.2",
+    "version": "0.3.0",
     "url": null,
     "additionalData": {
       "overrideSoName": "libCustomAvatars.so",

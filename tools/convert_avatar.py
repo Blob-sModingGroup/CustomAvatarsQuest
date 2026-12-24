@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Convertit un .avatar PC pour Quest : plateforme Android + textures RGBA32.
+"""Converts a PC .avatar for Quest: Android platform + RGBA32 textures.
 
 pip install UnityPy
-python convert_avatar.py MonAvatar.avatar [autres.avatar ...]
-Produit MonAvatar.pc.avatar (le mod remplace alors les shaders PC).
+python convert_avatar.py MyAvatar.avatar [more.avatar ...]
+Writes MyAvatar.pc.avatar (the mod then replaces the PC shaders).
 """
 import sys
 from pathlib import Path
@@ -24,7 +24,7 @@ def convert(source: Path) -> Path:
             asset.mark_changed()
             patched += 1
     if not patched:
-        raise ValueError("ce fichier n'est pas un AssetBundle Unity")
+        raise ValueError("this file is not a Unity AssetBundle")
 
     for obj in env.objects:
         if obj.type.name != "Texture2D":
@@ -38,8 +38,8 @@ def convert(source: Path) -> Path:
                 mips = max(image.size).bit_length()
             texture.set_image(image, target_format=TextureFormat.RGBA32, mipmap_count=mips)
             texture.save()
-        except Exception as error:  # une texture illisible ne bloque pas le reste
-            print(f"  texture {texture.m_Name} non convertie : {error}")
+        except Exception as error:  # one unreadable texture does not stop the rest
+            print(f"  texture {texture.m_Name} not converted: {error}")
 
     output = source.with_name(source.name.removesuffix(".avatar") + ".pc.avatar")
     output.write_bytes(env.file.save(packer="lz4"))
@@ -56,7 +56,7 @@ def main() -> int:
             print(f"{name} -> {convert(Path(name))}")
         except Exception as error:
             failures += 1
-            print(f"{name} : échec ({error})")
+            print(f"{name}: failed ({error})")
     return 1 if failures else 0
 
 

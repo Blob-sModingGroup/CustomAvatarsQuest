@@ -24,12 +24,12 @@ struct Reader {
     uint8_t const* data;
     size_t size, pos = 0;
     uint8_t const* take(size_t n) {
-        if (n > size - pos) fail("fichier tronqué");
+        if (n > size - pos) fail("truncated file");
         auto p = data + pos;
         pos += n;
         return p;
     }
-    uint64_t be(int n) {  // entier gros-boutiste
+    uint64_t be(int n) {  // big-endian integer
         auto p = take(n);
         uint64_t v = 0;
         for (int i = 0; i < n; i++) v = (v << 8) | p[i];
@@ -57,7 +57,7 @@ void putStr(Bytes& out, std::string const& s) {
 void lz4(uint8_t const* src, size_t n, Bytes& dst, size_t expected) {
     size_t i = 0, start = dst.size(), end = start + expected;
     auto byte = [&]() -> uint8_t {
-        if (i >= n) fail("bloc LZ4 invalide");
+        if (i >= n) fail("invalid LZ4 block");
         return src[i++];
     };
     auto length = [&](size_t base) {
@@ -70,32 +70,32 @@ void lz4(uint8_t const* src, size_t n, Bytes& dst, size_t expected) {
     while (i < n) {
         uint8_t token = byte();
         size_t literals = length(token >> 4);
-        if (literals > n - i || literals > end - dst.size()) fail("bloc LZ4 invalide");
+        if (literals > n - i || literals > end - dst.size()) fail("invalid LZ4 block");
         dst.insert(dst.end(), src + i, src + i + literals);
         i += literals;
         if (i >= n) break;
         size_t offset = byte();
         offset |= size_t(byte()) << 8;
         size_t match = length(token & 15) + 4;
-        if (offset == 0 || offset > dst.size() - start || match > end - dst.size()) fail("bloc LZ4 invalide");
+        if (offset == 0 || offset > dst.size() - start || match > end - dst.size()) fail("invalid LZ4 block");
         for (size_t k = 0; k < match; k++) {
             uint8_t b = dst[dst.size() - offset];
             dst.push_back(b);
         }
     }
-    if (dst.size() != end) fail("bloc LZ4 incomplet");
+    if (dst.size() != end) fail("incomplete LZ4 block");
 }
 
 void* lzmaAlloc(ISzAllocPtr, size_t size) { return std::malloc(size); }
 void lzmaFree(ISzAllocPtr, void* p) { std::free(p); }
 
 void decompress(uint8_t const* src, size_t n, size_t expected, uint32_t method, Bytes& dst) {
-    if (expected > kMaxSize || dst.size() > kMaxSize - expected) fail("avatar trop gros");
+    if (expected > kMaxSize || dst.size() > kMaxSize - expected) fail("avatar is too large");
     if (method == 0) {
-        if (n != expected) fail("bloc invalide");
+        if (n != expected) fail("invalid block");
         dst.insert(dst.end(), src, src + n);
     } else if (method == 1) {
-        if (n < LZMA_PROPS_SIZE) fail("bloc LZMA invalide");
+        if (n < LZMA_PROPS_SIZE) fail("invalid LZMA block");
         size_t start = dst.size();
         dst.resize(start + expected);
         SizeT outLen = expected, inLen = n - LZMA_PROPS_SIZE;
@@ -103,25 +103,25 @@ void decompress(uint8_t const* src, size_t n, size_t expected, uint32_t method, 
         ISzAlloc alloc{lzmaAlloc, lzmaFree};
         if (LzmaDecode(dst.data() + start, &outLen, src + LZMA_PROPS_SIZE, &inLen, src, LZMA_PROPS_SIZE,
                        LZMA_FINISH_ANY, &status, &alloc) != SZ_OK || outLen != expected)
-            fail("bloc LZMA invalide");
+            fail("invalid LZMA block");
     } else if (method == 2 || method == 3) {
         lz4(src, n, dst, expected);
     } else {
-        fail("compression inconnue");
+        fail("unknown compression");
     }
 }
 
-// Change la plateforme cible d'un fichier sérialisé. Renvoie true s'il a été modifié.
+// Changes the target platform of a serialized file. Returns true if modified.
 bool patchPlatform(uint8_t* data, size_t size) {
     Reader r{data, size};
     r.take(8);
     auto version = r.be(4);
     r.take(4);
-    if (version < 9 || version > 100) fail("version d'avatar trop ancienne ou inconnue");
+    if (version < 9 || version > 100) fail("avatar format is too old or unknown");
     bool big = *r.take(1) != 0;
     r.take(3);
     if (version >= 22) r.take(28);
-    r.str();  // version de Unity
+    r.str();  // Unity version
     size_t at = r.pos;
     auto p = r.take(4);
     uint32_t platform = big ? (uint32_t(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3])
@@ -141,15 +141,15 @@ struct Node {
 
 BundleResult convertBundle(std::string const& input, std::string const& output) {
     std::ifstream in(input, std::ios::binary | std::ios::ate);
-    if (!in) fail("fichier illisible");
+    if (!in) fail("unreadable file");
     auto length = static_cast<size_t>(in.tellg());
-    if (length > kMaxSize) fail("avatar trop gros");
+    if (length > kMaxSize) fail("avatar is too large");
     Bytes file(length);
     in.seekg(0);
     in.read(reinterpret_cast<char*>(file.data()), length);
 
     Reader r{file.data(), file.size()};
-    if (r.str() != "UnityFS") fail("ce n'est pas un AssetBundle UnityFS");
+    if (r.str() != "UnityFS") fail("not a UnityFS AssetBundle");
     auto version = static_cast<uint32_t>(r.be(4));
     auto player = r.str(), engine = r.str();
     r.be(8);
@@ -165,8 +165,8 @@ BundleResult convertBundle(std::string const& input, std::string const& output) 
     }
 
     Bytes info;
-    if (flags & 0x80) {  // table des blocs à la fin du fichier
-        if (infoPacked > file.size()) fail("fichier tronqué");
+    if (flags & 0x80) {  // block table at the end of the file
+        if (infoPacked > file.size()) fail("truncated file");
         decompress(file.data() + file.size() - infoPacked, infoPacked, infoSize, flags & 0x3f, info);
     } else {
         auto p = r.take(infoPacked);
@@ -191,7 +191,7 @@ BundleResult convertBundle(std::string const& input, std::string const& output) 
         n.size = table.be(8);
         n.flags = static_cast<uint32_t>(table.be(4));
         n.path = table.str();
-        if (n.offset > data.size() || n.size > data.size() - n.offset) fail("table des fichiers invalide");
+        if (n.offset > data.size() || n.size > data.size() - n.offset) fail("invalid file table");
         nodes.push_back(std::move(n));
     }
 
@@ -201,7 +201,7 @@ BundleResult convertBundle(std::string const& input, std::string const& output) 
     }
     if (!changed) return BundleResult::AlreadyAndroid;
 
-    // Réécriture sans compression
+    // Write back uncompressed
     Bytes newInfo(16, 0);
     put(newInfo, 1, 4);
     put(newInfo, data.size(), 4);
@@ -234,7 +234,7 @@ BundleResult convertBundle(std::string const& input, std::string const& output) 
     out.write(reinterpret_cast<char const*>(head.data()), head.size());
     out.write(reinterpret_cast<char const*>(data.data()), data.size());
     out.close();
-    if (!out) fail("écriture impossible (stockage plein ?)");
+    if (!out) fail("could not write the file (storage full?)");
     return BundleResult::Converted;
 }
 

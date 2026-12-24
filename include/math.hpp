@@ -1,5 +1,5 @@
 #pragma once
-// Maths en C++ pur (testables sur PC, sans dépendre des méthodes Unity).
+// Plain C++ math (testable on PC, independent from Unity methods).
 #include <algorithm>
 #include <cmath>
 
@@ -38,7 +38,7 @@ inline Q normalize(Q q) {
 }
 inline Q angleY(float rad) { return {0, std::sin(rad / 2), 0, std::cos(rad / 2)}; }
 
-// Rotation la plus courte qui amène la direction a sur la direction b.
+// Shortest rotation bringing direction a onto direction b.
 inline Q fromTo(V3 a, V3 b) {
     a = norm(a);
     b = norm(b);
@@ -57,7 +57,7 @@ struct TwoBone {
     V3 mid, end;
 };
 
-// IK analytique à deux os : nouvelles positions du coude/genou et de la main/du pied.
+// Analytic two-bone IK: new positions of the elbow/knee and hand/foot.
 inline TwoBone solveTwoBone(V3 root, V3 mid, V3 end, V3 target, V3 pole) {
     float l1 = len(mid - root), l2 = len(end - mid);
     V3 to = target - root;

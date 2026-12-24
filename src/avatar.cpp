@@ -50,12 +50,12 @@ Q rot(Transform* t) { auto q = t->get_rotation(); return {q.x, q.y, q.z, q.w}; }
 void setPos(Transform* t, V3 v) { t->set_position({v.x, v.y, v.z}); }
 void setRot(Transform* t, Q q) { t->set_rotation({q.x, q.y, q.z, q.w}); }
 
-// Os pilotés par l'IK
+// Bones driven by the IK
 enum Bone { Hips, HeadB, LUpArm, LLoArm, LHand, RUpArm, RLoArm, RHand, LUpLeg, LLoLeg, LFoot, RUpLeg, RLoLeg, RFoot, Count };
 
 struct Target {
-    Tr object;          // Head / LeftHand / RightHand du prefab
-    V3 posOffset;       // os par rapport à la cible, dans le repère de la cible
+    Tr object;          // Head / LeftHand / RightHand of the prefab
+    V3 posOffset;       // bone relative to the target, in target space
     Q rotOffset;
 };
 
@@ -66,9 +66,9 @@ struct Instance {
     std::array<Tr, Count> bones;
     std::array<Q, Count> restRot;
     V3 hipsRestLocal;
-    V3 leftFoot, rightFoot;  // position au repos, repère de la racine
+    V3 leftFoot, rightFoot;  // rest position, in root space
     Q leftFootRot, rightFootRot;
-    V3 headInRoot;           // position de Head dans le repère de la racine
+    V3 headInRoot;           // position of Head in root space
     V3 baseScale;
     float eyeHeight = 1.6f;
     bool humanoid = false;
@@ -83,7 +83,7 @@ float searchTimer = 0;
 
 void destroyCurrent() {
     if (current.go.isAlive()) Object::Destroy(static_cast<Object*>(current.go.ptr()));
-    // SafePtrUnity n'a pas d'affectation par copie : on reconstruit l'objet.
+    // SafePtrUnity has no copy assignment, so rebuild the object in place.
     std::destroy_at(&current);
     std::construct_at(&current);
 }
@@ -106,7 +106,7 @@ void findControllers() {
 }
 
 void setHeadHidden(bool hidden) {
-    if (current.humanoid) return;  // géré à chaque image par l'échelle de l'os
+    if (current.humanoid) return;  // handled every frame through the bone scale
     if (!current.head.object.isAlive()) return;
     for (auto r : current.head.object->get_gameObject()->GetComponentsInChildren<Renderer*>(true)) {
         r->set_enabled(!hidden);
@@ -120,33 +120,33 @@ void capture(Target& t, Transform* bone) {
     t.rotOffset = inv * rot(bone);
 }
 
-// Les shaders PC (DirectX) ne tournent pas sur Quest : on les remplace par un shader du jeu.
+// PC (DirectX) shaders do not run on Quest: replace them with a game shader.
 void replaceShaders(GameObject* go) {
     bool textured = settings.textures;
-    auto shader = Shader::Find("Unlit/Texture");  // texture + profondeur, s'il est présent
+    auto shader = Shader::Find("Unlit/Texture");  // textured and depth-writing, if present
     bool glowAlpha = false;
     if (!shader) {
         glowAlpha = !textured;
         shader = Shader::Find(textured ? "Sprites/Default" : "Custom/SimpleLit");
     }
     if (!shader) {
-        PaperLogger.error("Aucun shader de remplacement trouvé");
+        PaperLogger.error("No replacement shader found");
         return;
     }
-    PaperLogger.info("Shader de remplacement : {}", static_cast<std::string>(shader->get_name()));
+    PaperLogger.info("Replacement shader: {}", static_cast<std::string>(shader->get_name()));
     for (auto renderer : go->GetComponentsInChildren<Renderer*>(true)) {
         for (auto material : renderer->get_materials()) {
             if (!material) continue;
-            // Les shaders PC ne nomment pas tous leur texture "_MainTex".
-            PaperLogger.info("Matériau {}", static_cast<std::string>(material->get_name()));
+            // Not every PC shader names its texture "_MainTex".
+            PaperLogger.info("Material {}", static_cast<std::string>(material->get_name()));
             auto texture = material->GetTexture("_MainTex");
-            if (!texture) texture = material->GetTexture("_Tex");  // nom utilisé par BeatSaber/CellShading
+            if (!texture) texture = material->GetTexture("_Tex");  // name used by BeatSaber/CellShading
             for (auto property : material->GetTexturePropertyNames()) {
                 auto candidate = material->GetTexture(property);
                 if (!candidate) continue;
                 auto key = static_cast<std::string>(property);
                 PaperLogger.info("  texture {} = {}", key, static_cast<std::string>(candidate->get_name()));
-                bool secondary = false;  // relief, masques, reflets : pas la couleur de l'avatar
+                bool secondary = false;  // normal maps, masks, reflections: not the avatar's color
                 for (auto word : {"Bump", "Normal", "Mask", "Metal", "Occlusion", "Emission", "MatCap", "Ramp", "Spec"}) {
                     if (key.find(word) != std::string::npos) secondary = true;
                 }
@@ -156,14 +156,14 @@ void replaceShaders(GameObject* go) {
             if (material->HasProperty("_Color")) color = material->GetColor("_Color");
             material->set_shader(shader.ptr());
             if (texture) material->set_mainTexture(texture.ptr());
-            // SimpleLit : l'alpha contrôle la lueur, 0 évite un avatar éblouissant
+            // SimpleLit: alpha drives the glow, 0 avoids a blinding avatar
             color.a = glowAlpha ? 0.0f : 1.0f;
             material->set_color(color);
         }
     }
 }
 
-// Doit être appelé avec la racine à l'origine, sans rotation, à l'échelle du prefab.
+// Must be called with the root at the origin, unrotated, at prefab scale.
 void captureRig(Animator* animator) {
     using B = HumanBodyBones;
     const std::array<B, Count> ids = {B::Hips, B::Head,
@@ -174,7 +174,7 @@ void captureRig(Animator* animator) {
     for (int i = 0; i < Count; i++) {
         auto bone = animator->GetBoneTransform(ids[i]);
         if (!bone) {
-            PaperLogger.warn("Os humanoïde {} manquant : IK désactivée", i);
+            PaperLogger.warn("Missing humanoid bone {}: IK disabled", i);
             return;
         }
         current.bones[i] = bone.ptr();
@@ -203,12 +203,12 @@ void limb(Bone upper, Bone lower, Bone end, V3 target, V3 pole) {
     setRot(l, fromTo(pos(e) - pos(l), s.end - pos(l)) * rot(l));
 }
 
-// Renvoie le bundle à charger : le fichier lui-même s'il est déjà Android,
-// sinon sa version convertie, gardée en cache dans le dossier Converted.
+// Returns the bundle to load: the file itself if it is already Android,
+// otherwise its converted copy, cached in the Converted folder.
 std::string prepareBundle(std::string const& source, std::string const& name, bool& converted) {
     fs::path folder = dataDir + "/Converted";
     fs::create_directories(folder);
-    // La taille et la date dans le nom : un fichier remplacé est reconverti.
+    // Size and date are part of the name, so a replaced file is converted again.
     auto stamp = fs::last_write_time(source).time_since_epoch().count();
     std::string prefix = name + ".";
     std::string cached = (folder / (prefix + std::to_string(fs::file_size(source)) + "." +
@@ -226,7 +226,7 @@ std::string prepareBundle(std::string const& source, std::string const& name, bo
         return source;
     }
     fs::rename(temporary, cached);
-    PaperLogger.info("Avatar {} converti pour Quest", name);
+    PaperLogger.info("Avatar {} converted for Quest", name);
     return cached;
 }
 
@@ -267,32 +267,32 @@ std::vector<std::string> listAvatars() {
 
 static std::string loadAvatar() {
     destroyCurrent();
-    if (settings.avatar.empty()) return "Aucun avatar";
+    if (settings.avatar.empty()) return "No avatar";
 
     std::string path = dataDir + "/Avatars/" + settings.avatar;
     std::error_code ec;
-    if (!fs::exists(path, ec)) return "Fichier introuvable : " + settings.avatar;
+    if (!fs::exists(path, ec)) return "File not found: " + settings.avatar;
 
     bool converted = false;
     std::string bundlePath;
     try {
         bundlePath = prepareBundle(path, settings.avatar, converted);
     } catch (std::exception const& e) {
-        PaperLogger.error("Conversion de {} : {}", settings.avatar, e.what());
-        return std::string("Conversion impossible : ") + e.what();
+        PaperLogger.error("Converting {}: {}", settings.avatar, e.what());
+        return std::string("Conversion failed: ") + e.what();
     }
 
     auto bundle = AssetBundle::LoadFromFile(bundlePath);
-    if (!bundle) return "Unity refuse ce fichier";
+    if (!bundle) return "Unity rejected this file";
 
     auto asset = bundle->LoadAsset("Assets/_CustomAvatar.prefab", csTypeOf(GameObject*));
     if (!asset) {
         bundle->Unload(true);
-        return "Assets/_CustomAvatar.prefab absent du bundle";
+        return "Assets/_CustomAvatar.prefab is missing from the bundle";
     }
     auto clone = Object::Instantiate(static_cast<Object*>(asset.ptr()));
     bundle->Unload(false);
-    if (!clone) return "Instanciation impossible";
+    if (!clone) return "Could not instantiate the avatar";
 
     auto* go = reinterpret_cast<GameObject*>(clone.ptr());
     Object::DontDestroyOnLoad(static_cast<Object*>(go));
@@ -308,7 +308,7 @@ static std::string loadAvatar() {
     auto head = root->Find("Head"), left = root->Find("LeftHand"), right = root->Find("RightHand");
     if (!head || !left || !right) {
         destroyCurrent();
-        return "Objets Head / LeftHand / RightHand manquants";
+        return "Missing Head / LeftHand / RightHand objects";
     }
     current.head.object = head.ptr();
     current.left.object = left.ptr();
@@ -318,18 +318,18 @@ static std::string loadAvatar() {
 
     if (converted || settings.avatar.ends_with(".pc.avatar")) replaceShaders(go);
 
-    // Les couches "première/troisième personne" du PC n'existent pas ici.
+    // The PC first/third person layers do not exist here.
     for (auto r : go->GetComponentsInChildren<Renderer*>(true)) r->get_gameObject()->set_layer(0);
 
     auto animator = go->GetComponentInChildren<Animator*>(true);
     if (animator && animator->get_isHuman()) captureRig(animator);
     setHeadHidden(settings.hideHead);
 
-    PaperLogger.info("Avatar {} chargé (humanoïde : {})", settings.avatar, current.humanoid);
-    return "Chargé : " + settings.avatar;
+    PaperLogger.info("Avatar {} loaded (humanoid: {})", settings.avatar, current.humanoid);
+    return "Loaded: " + settings.avatar;
 }
 
-// Un témoin reste sur le disque si le jeu plante pendant le chargement d'un avatar.
+// A marker file stays on disk if the game crashes while loading an avatar.
 std::string applyAvatar() {
     std::string marker = dataDir + "/loading";
     std::ofstream(marker) << settings.avatar;
@@ -357,7 +357,7 @@ void ensureDriver() {
     driverObject = go;
     std::error_code ec;
     if (fs::remove(dataDir + "/loading", ec)) {
-        PaperLogger.warn("Plantage au dernier chargement : avatar {} désactivé", settings.avatar);
+        PaperLogger.warn("The game crashed during the last load: avatar {} disabled", settings.avatar);
         settings.avatar.clear();
         saveSettings();
     }
@@ -380,7 +380,7 @@ void update() {
     Transform* root = current.root.ptr();
     root->set_localScale({current.baseScale.x * scale, current.baseScale.y * scale, current.baseScale.z * scale});
 
-    // Orientation du corps : suit la tête, avec un léger lissage
+    // Body orientation: follows the head, slightly smoothed
     V3 f = headRot * V3{0, 0, 1};
     if (std::fabs(f.y) > 0.9f) f = headRot * V3{0, f.y < 0 ? 1.0f : -1.0f, 0};
     float wanted = std::atan2(f.x, f.z);
@@ -403,7 +403,7 @@ void update() {
     Q rr = hasRight ? rot(rightController->get_transform().ptr()) : body;
 
     if (!current.humanoid) {
-        // Avatar simple (sans squelette) : on déplace directement les trois objets
+        // Simple avatar (no skeleton): move the three objects directly
         if (current.head.object.isAlive()) { setPos(current.head.object.ptr(), headPos); setRot(current.head.object.ptr(), headRot); }
         if (current.left.object.isAlive()) { setPos(current.left.object.ptr(), lp); setRot(current.left.object.ptr(), lr); }
         if (current.right.object.isAlive()) { setPos(current.right.object.ptr(), rp); setRot(current.right.object.ptr(), rr); }
@@ -413,7 +413,7 @@ void update() {
     for (auto& b : current.bones) {
         if (!b.isAlive()) return;
     }
-    // Retour à la pose de repos avant de résoudre
+    // Reset to the rest pose before solving
     for (int i = 0; i < Count; i++) {
         Q q = current.restRot[i];
         current.bones[i]->set_localRotation({q.x, q.y, q.z, q.w});
@@ -422,12 +422,12 @@ void update() {
     current.bones[Hips]->set_localPosition({h.x, h.y, h.z});
     current.bones[HeadB]->set_localScale({1, 1, 1});
 
-    // Bassin : amène l'os de la tête à sa place (accroupissement, penchement)
+    // Hips: bring the head bone into place (crouching, leaning)
     V3 headBone = headPos + headRot * (current.head.posOffset * scale);
     Transform* hips = current.bones[Hips].ptr();
     setPos(hips, pos(hips) + (headBone - pos(current.bones[HeadB].ptr())));
 
-    // Jambes : les pieds restent posés au sol
+    // Legs: feet stay on the floor
     V3 origin = pos(root);
     V3 forward = body * V3{0, 0, 1};
     limb(LUpLeg, LLoLeg, LFoot, origin + body * (current.leftFoot * scale), forward);
@@ -435,7 +435,7 @@ void update() {
     setRot(current.bones[LFoot].ptr(), body * current.leftFootRot);
     setRot(current.bones[RFoot].ptr(), body * current.rightFootRot);
 
-    // Bras : coudes vers le bas, l'extérieur et l'arrière
+    // Arms: elbows down, out and back
     limb(LUpArm, LLoArm, LHand, lp + lr * (current.left.posOffset * scale), body * V3{-0.6f, -1.0f, -0.5f});
     limb(RUpArm, RLoArm, RHand, rp + rr * (current.right.posOffset * scale), body * V3{0.6f, -1.0f, -0.5f});
     setRot(current.bones[LHand].ptr(), lr * current.left.rotOffset);

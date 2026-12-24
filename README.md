@@ -2,12 +2,13 @@
 
 Unofficial Quest port of Beat Saber Custom Avatars.
 
+![Platform](https://img.shields.io/badge/platform-Meta_Quest-black?style=for-the-badge)
 
+![Modloader](https://img.shields.io/badge/modloader-Scotland2-yellow?style=for-the-badge)
 
+![Language](https://img.shields.io/badge/language-C%2B%2B-purple?style=for-the-badge)
 
-
-
-
+![Status](https://img.shields.io/badge/status-Tested%20but%20Incomplete-orange?style=for-the-badge)
 
 
 *Bring custom avatars to Beat Saber on Meta Quest.*
